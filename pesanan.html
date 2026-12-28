@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from '_macros.html' import icon, badge, csrf, empty, chips %}
+{% block title %}Pesanan{% endblock %}
+{% block heading %}{{ 'Antrian Dapur' if user.role == 'kitchen' else 'Pesanan' }}{% endblock %}
+{% block subheading %}Pantau status pesanan dari pembayaran hingga disajikan{% endblock %}
+{% block topbar_actions %}<a class="btn primary sm" href="{{ url_for('menu') }}">{{ icon('plus', 14) }} Pesanan Baru</a>{% endblock %}
+{% block content %}
+{{ chips([('aktif','Aktif',counts.get('aktif',0)),('awaiting_payment','Menunggu Bayar',counts.get('awaiting_payment',0)),('queued','Antrian',counts.get('queued',0)),('preparing','Diproses',counts.get('preparing',0)),('ready','Siap',counts.get('ready',0)),('served','Selesai',counts.get('served',0)),('semua','Semua',counts.get('semua',0))], status_filter, '?status=') }}
+
+{% set steps = ['awaiting_payment', 'queued', 'preparing', 'ready', 'served'] %}
+{% set step_labels = ['Bayar', 'Antrian', 'Proses', 'Siap', 'Selesai'] %}
+<div class="grid orders">
+  {% for o in orders %}
+  <article class="order-card {{ o.status }}">
+    <header>
+      <div><strong>{{ o.order_number }}</strong>
+        <small class="muted">{{ o.created_at|tglwaktu }}{% if o.table_number %} · Meja {{ o.table_number }}{% endif %} · {{ o.customer or 'Pelanggan umum' }}</small></div>
+      {{ badge('order', o.status) }}
+    </header>
+
+    {% if o.status != 'cancelled' %}
+    <ol class="stepper">
+      {% for s in steps %}
+      <li class="{{ 'done' if loop.index0 < steps.index(o.status) else ('current' if s == o.status else '') }}"><i></i><span>{{ step_labels[loop.index0] }}</span></li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+
+    <ul class="order-items">
+      {% for i in o['items'] %}
+      <li><span class="qty">{{ i.quantity }}×</span><span class="grow">{{ i.item_name }}</span><span class="muted">{{ (i.quantity * i.unit_price)|rupiah }}</span></li>
+      {% endfor %}
+    </ul>
+
+    <footer>
+      <div class="order-total">
+        <strong>{{ o.total|rupiah }}</strong>
+        {% if o.pay_status %}<small class="muted">{{ METHOD_LABEL[o.method] }} · {{ STATUS['payment'][o.pay_status][0] }}</small>{% endif %}
+      </div>
+      <div class="card-actions">
+        {# pembayaran #}
+        {% if o.pay_status == 'pending' and o.status == 'awaiting_payment' %}
+          {% if user.role in ('staff', 'owner') %}
+          <form method="POST" action="{{ url_for('pay', payment_id=o.pay_id) }}">{{ csrf() }}
+            <button class="btn primary sm" type="submit">{{ icon('cash', 14) }} Terima Bayar</button></form>
+          {% elif user.role == 'member' and o.method == 'qris' %}
+          <button class="btn primary sm" type="button" data-open-dialog="qris-{{ o.id }}">{{ icon('qr', 14) }} Bayar QRIS</button>
+          {% elif user.role == 'member' %}<small class="muted">Bayar tunai di kasir</small>{% endif %}
+        {% endif %}
+        {# alur dapur #}
+        {% if o.status in flow and user.role in flow_roles[o.status] %}
+        <form method="POST" action="{{ url_for('order_status', order_id=o.id) }}">{{ csrf() }}
+          <button class="btn primary sm" type="submit">
+            {{ {'queued': 'Mulai Proses', 'preparing': 'Tandai Siap', 'ready': 'Sudah Disajikan'}[o.status] }}</button></form>
+        {% endif %}
+        {# batal #}
+        {% if (o.status == 'awaiting_payment' and user.role in ('member', 'waiter', 'owner')) or (o.status == 'queued' and user.role in ('waiter', 'owner')) %}
+        <form method="POST" action="{{ url_for('order_cancel', order_id=o.id) }}" data-confirm="Batalkan pesanan {{ o.order_number }}?">{{ csrf() }}
+          <button class="btn ghost sm danger-text" type="submit">Batalkan</button></form>
+        {% endif %}
+      </div>
+    </footer>
+  </article>
+
+  {% if o.pay_status == 'pending' and o.status == 'awaiting_payment' and user.role == 'member' and o.method == 'qris' %}
+  <dialog id="qris-{{ o.id }}" class="dialog">
+    <form method="POST" action="{{ url_for('pay', payment_id=o.pay_id) }}">
+      {{ csrf() }}
+      <h3>Bayar dengan QRIS</h3>
+      <div class="qr-box" aria-hidden="true"><span></span><span></span><span></span><b>{{ icon('qr', 64) }}</b></div>
+      <p class="center"><strong class="accent big">{{ o.total|rupiah }}</strong></p>
+      <p class="muted small center">Simulasi untuk demo — tekan tombol di bawah untuk menandai pembayaran berhasil.</p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close-dialog>Tutup</button>
+        <button class="btn primary" type="submit">{{ icon('check', 16) }} Saya Sudah Bayar</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
+  {% else %}
+  {{ empty('Tidak ada pesanan', 'Pesanan pada kategori ini akan tampil di sini.', 'orders') }}
+  {% endfor %}
+</div>
+{% endblock %}

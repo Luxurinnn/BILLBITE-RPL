@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from '_macros.html' import icon, csrf, empty %}
+{% block title %}Menu F&B{% endblock %}
+{% block heading %}Menu Makanan &amp; Minuman{% endblock %}
+{% block subheading %}{{ 'Pilih menu lalu checkout dari keranjang' if user.role in ('member', 'waiter', 'owner') else 'Daftar menu yang tersedia' }}{% endblock %}
+{% block topbar_actions %}
+  {% if user.role == 'owner' %}<button class="btn primary sm" type="button" data-open-dialog="addMenu">{{ icon('plus', 14) }} Tambah Menu</button>{% endif %}
+{% endblock %}
+{% block content %}
+{% set can_order = user.role in ('member', 'waiter', 'owner') %}
+<div class="menu-layout {{ 'with-cart' if can_order }}">
+  <div>
+    <div class="toolbar">
+      <div class="chips" data-filter-group="menu">
+        <button class="chip active" data-filter="all">Semua</button>
+        {% for key, label in CATEGORY_LABEL.items() %}<button class="chip" data-filter="{{ key }}">{{ label }}</button>{% endfor %}
+      </div>
+    </div>
+    <div class="grid menu" data-filter-target="menu">
+      {% for it in items %}
+      {% set img = foto('menu/' ~ slugify(it.name)) %}
+      <article class="menu-card {{ 'off' if not it.is_available }}" data-status="{{ it.category }}"
+               data-id="{{ it.id }}" data-name="{{ it.name }}" data-price="{{ it.price }}">
+        <div class="menu-photo {{ '' if img else 'felt ' ~ it.category }}" {% if img %}style="background-image: url('{{ url_for('static', filename=img) }}')"{% endif %}>
+          {% if not img %}<span class="menu-initial">{{ it.name[:1] }}</span>{% endif %}
+          <span class="tag">{{ CATEGORY_LABEL[it.category] }}</span>
+          {% if not it.is_available %}<span class="sold-out">Habis</span>{% endif %}
+        </div>
+        <div class="menu-body">
+          <h3>{{ it.name }}</h3>
+          <strong class="price">{{ it.price|rupiah }}</strong>
+          {% if can_order and it.is_available %}
+          <button class="btn primary sm block" type="button" data-add>{{ icon('plus', 14) }} Tambah</button>
+          {% endif %}
+          {% if user.role == 'owner' %}
+          <div class="owner-tools">
+            <form method="POST" action="{{ url_for('menu_edit', item_id=it.id) }}" class="inline-form">{{ csrf() }}
+              <input type="number" name="price" value="{{ it.price }}" min="0" step="500" aria-label="Harga">
+              <button class="btn ghost sm" type="submit">Simpan</button></form>
+            <form method="POST" action="{{ url_for('menu_edit', item_id=it.id) }}">{{ csrf() }}
+              <input type="hidden" name="toggle" value="1">
+              <button class="btn ghost sm" type="submit">{{ 'Tandai habis' if it.is_available else 'Tersedia lagi' }}</button></form>
+          </div>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if can_order %}
+  <aside class="cart card" id="cart">
+    <div class="card-head"><h3>{{ icon('cart', 18) }} Keranjang</h3><span class="chip-count" id="cartCount">0</span></div>
+    <form method="POST" action="{{ url_for('order_create') }}" id="cartForm">
+      {{ csrf() }}
+      <div id="cartLines" class="cart-lines"><p class="muted small center cart-empty">Belum ada item.</p></div>
+      <div id="cartInputs"></div>
+      <div class="cart-total"><span>Total</span><strong id="cartTotal">Rp 0</strong></div>
+      {% if user.role in ('waiter', 'owner') and active_tables %}
+      <label class="field"><span>Antar ke meja (opsional)</span>
+        <select name="session_id"><option value="">Ambil di kasir</option>
+          {% for s in active_tables %}<option value="{{ s.id }}">Meja {{ s.table_number }}</option>{% endfor %}</select></label>
+      {% endif %}
+      <div class="radio-cards small">
+        <label><input type="radio" name="method" value="cash" checked><span>{{ icon('cash', 18) }} Tunai</span></label>
+        <label><input type="radio" name="method" value="qris"><span>{{ icon('qr', 18) }} QRIS</span></label>
+      </div>
+      {% if user.role == 'owner' %}
+      <label class="check"><input type="checkbox" name="paid_now" value="1"> Sudah dibayar (langsung ke dapur)</label>
+      {% endif %}
+      <button class="btn primary block" type="submit" id="cartSubmit" disabled>Pesan Sekarang</button>
+    </form>
+  </aside>
+  {% endif %}
+</div>
+
+{% if user.role == 'owner' %}
+<dialog id="addMenu" class="dialog">
+  <form method="POST" action="{{ url_for('menu_add') }}" class="stack">
+    {{ csrf() }}
+    <h3>Tambah menu baru</h3>
+    <label class="field"><span>Nama menu</span><input type="text" name="name" required minlength="2"></label>
+    <div class="two">
+      <label class="field"><span>Kategori</span>
+        <select name="category">{% for key, label in CATEGORY_LABEL.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+      <label class="field"><span>Harga (Rp)</span><input type="number" name="price" min="0" step="500" required></label>
+    </div>
+    <p class="muted small">Foto menu: simpan di <code>static/img/menu/nama-menu.jpg</code> (huruf kecil, spasi jadi tanda minus).</p>
+    <div class="dialog-actions">
+      <button class="btn ghost" type="button" data-close-dialog>Batal</button>
+      <button class="btn primary" type="submit">Simpan</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if user.role != 'kitchen' %}<script src="{{ url_for('static', filename='js/cart.js') }}"></script>{% endif %}{% endblock %}

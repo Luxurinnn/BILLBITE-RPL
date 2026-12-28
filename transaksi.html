@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from '_macros.html' import icon, badge, csrf, empty, chips %}
+{% set is_staff = user.role in ('staff', 'owner') %}
+{% block title %}{{ 'Transaksi' if is_staff else 'Pembayaran' }}{% endblock %}
+{% block heading %}{{ 'Transaksi' if is_staff else 'Riwayat Pembayaran' }}{% endblock %}
+{% block subheading %}{{ 'Semua pembayaran sesi meja, booking, dan pesanan' if is_staff else 'Pembayaran Anda' }}{% endblock %}
+{% block content %}
+{% if summary %}
+<section class="stats">
+  <div class="stat"><span class="stat-ico ok">{{ icon('trend', 20) }}</span><div><small>Hari ini</small><strong>{{ summary.today|rupiah }}</strong></div></div>
+  <div class="stat"><span class="stat-ico info">{{ icon('wallet', 20) }}</span><div><small>Total lunas</small><strong>{{ summary.total|rupiah }}</strong></div></div>
+  <div class="stat"><span class="stat-ico warn">{{ icon('cash', 20) }}</span><div><small>Tunai</small><strong>{{ summary.cash|rupiah }}</strong></div></div>
+  <div class="stat"><span class="stat-ico live">{{ icon('qr', 20) }}</span><div><small>QRIS</small><strong>{{ summary.qris|rupiah }}</strong></div></div>
+</section>
+{% endif %}
+
+{{ chips([('semua','Semua',counts.get('semua',0)),('paid','Lunas',counts.get('paid',0)),('pending','Belum Dibayar',counts.get('pending',0)),('refunded','Dikembalikan',counts.get('refunded',0)),('failed','Gagal',counts.get('failed',0))], status_filter, '?status=') }}
+
+<section class="card flush">
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Kode</th><th>Waktu</th><th>Jenis</th>{% if is_staff %}<th>Pelanggan</th>{% endif %}<th>Metode</th><th class="num">Jumlah</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for p in payments %}
+        <tr>
+          <td><strong>{{ p.payment_code }}</strong></td>
+          <td>{{ (p.paid_at or p.created_at)|tglwaktu }}</td>
+          <td>{{ p.kind }}<small class="muted block">{{ p.order_number or (('Meja ' ~ p.table_number) if p.table_number else p.booking_code) }}</small></td>
+          {% if is_staff %}<td>{{ p.customer or 'Pelanggan umum' }}</td>{% endif %}
+          <td><span class="method">{{ icon('qr' if p.method == 'qris' else 'cash', 16) }} {{ METHOD_LABEL[p.method] }}</span></td>
+          <td class="num"><strong>{{ p.amount|rupiah }}</strong></td>
+          <td>{{ badge('payment', p.status) }}</td>
+          <td class="num">
+            {% if p.status == 'pending' and (user.role == 'owner' or (user.role == 'staff' and p.order_id) or (user.role == 'member' and p.method == 'qris' and p.order_id)) %}
+            <form method="POST" action="{{ url_for('pay', payment_id=p.id) }}">{{ csrf() }}
+              <button class="btn primary sm" type="submit">{{ 'Terima' if is_staff else 'Bayar' }}</button></form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8">{{ empty('Belum ada transaksi', '', 'wallet') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

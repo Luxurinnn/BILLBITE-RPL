@@ -23,6 +23,7 @@ python main.py
 | Member | sinta@gmail.com | sinta123 |
 | Kasir (staff) | staff@fjbilliard.com | staff123 |
 | Dapur | kitchen@fjbilliard.com | kitchen123 |
+| Pelayan | waiter@fjbilliard.com | waiter123 |
 | Owner | owner@fjbilliard.com | owner123 |
 
 Di halaman login ada tombol cepat (Member / Kasir / Dapur / Owner). Matikan dengan variabel `DEMO_MODE=0`.
@@ -32,19 +33,21 @@ Di halaman login ada tombol cepat (Member / Kasir / Dapur / Owner). Matikan deng
 2. **Kasir** → *Booking*: **Konfirmasi** booking tadi → **Mulai Sesi** (booking hari ini).
 3. **Kasir** → *Meja*: lihat timer berjalan & estimasi tagihan → **Selesai & Bayar** (Tunai/QRIS).
 4. **Member** → *Menu*: tambah ke keranjang → pesan (QRIS) → *Pesanan* → **Bayar QRIS** (simulasi).
-5. **Dapur** → *Pesanan*: **Mulai Proses** → **Tandai Siap**. **Kasir** → **Sudah Disajikan**.
+5. **Kasir** menerima pembayaran pesanan. **Dapur** → *Pesanan*: **Mulai Proses** → **Tandai Siap**. **Pelayan** → **Sudah Disajikan**.
 6. **Kasir/Owner** → *Transaksi*: semua pembayaran & ringkasan. **Owner** → *Pengaturan*: ubah tarif, kelola peran pengguna.
 
 ## Fitur per peran
-| Fitur | Member | Kasir | Dapur | Owner |
-|---|:-:|:-:|:-:|:-:|
-| Lihat dashboard & status meja | ✓ | ✓ | ✓ | ✓ |
-| Booking meja (cek bentrok otomatis) | ✓ | ✓ (untuk member) | – | ✓ |
-| Konfirmasi booking, mulai & akhiri sesi | – | ✓ | – | ✓ |
-| Pesan menu F&B, bayar QRIS (simulasi) | ✓ | ✓ | – | ✓ |
-| Proses pesanan di dapur | – | ✓ | ✓ | ✓ |
-| Transaksi / pembayaran | milik sendiri | semua | – | semua |
-| Kelola menu, tarif, pengguna, nonaktifkan meja | – | – | – | ✓ |
+| Fitur | Member | Kasir | Dapur | Pelayan | Owner |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Lihat dashboard & status meja | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Booking meja (cek bentrok otomatis) | ✓ | ✓ (untuk member) | – | ✓ (untuk member) | ✓ |
+| Konfirmasi booking, mulai & akhiri sesi | – | ✓ | – | – | ✓ |
+| Pesan menu F&B, bayar QRIS (simulasi) | ✓ | – | – | ✓ | ✓ |
+| Terima pembayaran pesanan | – | ✓ | – | – | ✓ |
+| Proses pesanan hingga siap | – | – | ✓ | – | ✓ |
+| Sajikan pesanan yang siap | – | – | – | ✓ | ✓ |
+| Transaksi / pembayaran | milik sendiri | pesanan saja | – | – | semua |
+| Kelola menu, tarif, pengguna, nonaktifkan meja | – | – | – | – | ✓ |
 
 ## Aturan bisnis
 - Jam operasional 10:00–24:00; durasi booking 1–5 jam; maksimal H+30; maksimal 5 booking aktif per member.
