@@ -17,7 +17,6 @@ ACCOUNTS = [  # nama, email, password, peran
     ("Fajar (Owner)", "owner@fjbilliard.com", "owner123", "owner"),
     ("Rina (Kasir)", "staff@fjbilliard.com", "staff123", "staff"),
     ("Budi (Dapur)", "kitchen@fjbilliard.com", "kitchen123", "kitchen"),
-    ("Deni (Pelayan)", "waiter@fjbilliard.com", "waiter123", "waiter"),
     ("Demo Member", "user@gmail.com", "user", "member"),
     ("Sinta Member", "sinta@gmail.com", "sinta123", "member"),
 ]

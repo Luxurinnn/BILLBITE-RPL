@@ -91,7 +91,7 @@ STATUS = {
     },
 }
 
-ROLE_LABEL = {"member": "Member", "owner": "Owner", "staff": "Kasir / Staff", "kitchen": "Dapur", "waiter": "Pelayan"}
+ROLE_LABEL = {"member": "Member", "owner": "Owner", "staff": "Kasir / Staff", "kitchen": "Dapur"}
 CATEGORY_LABEL = {"food": "Makanan", "drink": "Minuman", "other": "Lainnya"}
 METHOD_LABEL = {"cash": "Tunai", "qris": "QRIS"}
 

@@ -64,20 +64,17 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 if not DB_PATH.exists():  # pertama kali dijalankan: buat database + data demo otomatis
     from setup_demo import main as seed_demo
     seed_demo()
-else:
-    create_database()
 
 # =====================================================================
 # 2. FUNGSI BANTU
 # =====================================================================
-ALL_ROLES = ("member", "staff", "kitchen", "waiter", "owner")
+ALL_ROLES = ("member", "staff", "kitchen", "owner")
 STAFF_ROLES = ("staff", "owner")
-SERVICE_ROLES = ("staff", "waiter", "owner")
 
 NAV = [  # (endpoint, label, ikon, role yang boleh melihat)
     ("dashboard", "Dashboard", "dashboard", ALL_ROLES),
     ("meja", "Meja Billiard", "table", ALL_ROLES),
-    ("booking", "Booking", "calendar", ("member", *SERVICE_ROLES)),
+    ("booking", "Booking", "calendar", ("member", "staff", "owner")),
     ("menu", "Menu F&B", "menu", ALL_ROLES),
     ("pesanan", "Pesanan", "orders", ALL_ROLES),
     ("transaksi", "Transaksi", "wallet", ("member", "staff", "owner")),
@@ -358,7 +355,7 @@ def dashboard():
         data["revenue_series"] = series
         data["week_total"] = sum(s["total"] for s in series)
 
-    if role in STAFF_ROLES or role in ("kitchen", "waiter"):
+    if role in STAFF_ROLES or role == "kitchen":
         data["orders_active"] = db.execute(
             "SELECT COUNT(*) FROM orders WHERE status IN ('queued','preparing','ready')").fetchone()[0]
         data["orders_recent"] = orders_query(limit=5, only_active=True)
@@ -471,11 +468,11 @@ def find_conflict(table_id, start_dt, end_dt):
 
 
 @app.route("/booking")
-@roles_required("member", *SERVICE_ROLES)
+@roles_required("member", *STAFF_ROLES)
 def booking():
     housekeeping()
     db = get_db()
-    is_staff = g.user["role"] in SERVICE_ROLES
+    is_staff = g.user["role"] in STAFF_ROLES
     status_filter = request.args.get("status", "semua")
     groups = {"menunggu": ("pending",), "aktif": ("confirmed",), "riwayat": ("completed", "cancelled", "expired")}
     sql = """SELECT b.*, bt.table_number, u.full_name AS customer FROM bookings b
@@ -510,10 +507,10 @@ def booking():
 
 
 @app.route("/booking/baru", methods=["POST"])
-@roles_required("member", *SERVICE_ROLES)
+@roles_required("member", *STAFF_ROLES)
 def booking_create():
     db = get_db()
-    is_staff = g.user["role"] in SERVICE_ROLES
+    is_staff = g.user["role"] in STAFF_ROLES
     try:
         table_id = int(request.form.get("table_id", ""))
         hours = int(request.form.get("hours", ""))
@@ -566,10 +563,10 @@ def booking_create():
 
 
 @app.route("/booking/<int:booking_id>/<action>", methods=["POST"])
-@roles_required("member", *SERVICE_ROLES)
+@roles_required("member", *STAFF_ROLES)
 def booking_action(booking_id, action):
     db = get_db()
-    is_staff = g.user["role"] in SERVICE_ROLES
+    is_staff = g.user["role"] in STAFF_ROLES
     b = db.execute("""SELECT b.*, bt.table_number FROM bookings b JOIN billiard_tables bt ON bt.id=b.table_id
                       WHERE b.id=?""", (booking_id,)).fetchone()
     if not b or (not is_staff and b["customer_id"] != g.user["id"]):
@@ -641,7 +638,7 @@ def booking_slots():
 # =====================================================================
 FLOW = {"queued": "preparing", "preparing": "ready", "ready": "served"}
 FLOW_ROLES = {"queued": ("kitchen", "staff", "owner"), "preparing": ("kitchen", "staff", "owner"),
-              "ready": ("staff", "waiter", "owner")}
+              "ready": ("staff", "owner")}
 
 
 @app.route("/menu")
@@ -650,7 +647,7 @@ def menu():
     db = get_db()
     items = db.execute("SELECT * FROM menu_items ORDER BY category, name").fetchall()
     active_tables = []
-    if g.user["role"] in SERVICE_ROLES:
+    if g.user["role"] in STAFF_ROLES:  # kasir bisa menautkan pesanan ke meja yang sedang dipakai
         active_tables = db.execute("""SELECT s.id, bt.table_number FROM sessions s
                                       JOIN billiard_tables bt ON bt.id = s.table_id
                                       WHERE s.status='active' ORDER BY bt.table_number""").fetchall()
@@ -752,10 +749,10 @@ def pesanan():
 
 
 @app.route("/pesanan/baru", methods=["POST"])
-@roles_required("member", *SERVICE_ROLES)
+@roles_required("member", *STAFF_ROLES)
 def order_create():
     db = get_db()
-    is_service = g.user["role"] in SERVICE_ROLES
+    is_staff = g.user["role"] in STAFF_ROLES
     method = request.form.get("method", "cash")
     if method not in ("cash", "qris"):
         method = "cash"
@@ -778,15 +775,15 @@ def order_create():
         return redirect(url_for("menu"))
 
     session_id = None
-    customer_id = None if is_service else g.user["id"]
-    if is_service:
+    customer_id = None if is_staff else g.user["id"]
+    if is_staff:
         session_id = request.form.get("session_id", type=int) or None
         customer_id = request.form.get("customer_id", type=int) or None
     else:  # member yang sedang bermain otomatis ditautkan ke mejanya
         active = db.execute("""SELECT s.id FROM sessions s JOIN bookings b ON b.id=s.booking_id
                                WHERE s.status='active' AND b.customer_id=? LIMIT 1""", (g.user["id"],)).fetchone()
         session_id = active["id"] if active else None
-    paid_now = g.user["role"] in STAFF_ROLES and request.form.get("paid_now") == "1"
+    paid_now = is_staff and request.form.get("paid_now") == "1"
     ts = fmt(now())
     count_today = db.execute("SELECT COUNT(*) FROM orders WHERE created_at LIKE ?", (ts[:10] + "%",)).fetchone()[0]
     number = f"ORD-{now().strftime('%Y%m%d')}-{count_today + 1:03d}"
@@ -816,7 +813,7 @@ def order_create():
 
 
 @app.route("/pesanan/<int:order_id>/status", methods=["POST"])
-@roles_required("kitchen", "waiter", *STAFF_ROLES)
+@roles_required("kitchen", *STAFF_ROLES)
 def order_status(order_id):
     db = get_db()
     order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
@@ -834,15 +831,15 @@ def order_status(order_id):
 
 
 @app.route("/pesanan/<int:order_id>/batal", methods=["POST"])
-@roles_required("member", *SERVICE_ROLES)
+@roles_required("member", *STAFF_ROLES)
 def order_cancel(order_id):
     db = get_db()
     order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
     if not order:
         abort(404)
-    is_service = g.user["role"] in SERVICE_ROLES
-    allowed = ("awaiting_payment", "queued") if is_service else ("awaiting_payment",)
-    if (not is_service and order["customer_id"] != g.user["id"]) or order["status"] not in allowed:
+    is_staff = g.user["role"] in STAFF_ROLES
+    allowed = ("awaiting_payment", "queued") if is_staff else ("awaiting_payment",)
+    if (not is_staff and order["customer_id"] != g.user["id"]) or order["status"] not in allowed:
         flash("Pesanan ini tidak bisa dibatalkan.", "error")
     else:
         db.execute("UPDATE orders SET status='cancelled' WHERE id=?", (order_id,))
