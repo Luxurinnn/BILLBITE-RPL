@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from '_macros.html' import icon, badge, csrf %}
+{% block title %}Meja Billiard{% endblock %}
+{% block heading %}Meja Billiard{% endblock %}
+{% block subheading %}Tarif {{ rate|rupiah }}/jam · tagihan per {{ block_minutes }} menit{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <div class="chips" data-filter-group="tables">
+    <button class="chip active" data-filter="all">Semua <span class="chip-count">{{ tables|length }}</span></button>
+    {% for key in ['tersedia','dipakai','dibooking','nonaktif'] %}
+    <button class="chip" data-filter="{{ key }}">{{ STATUS['table'][key][0] }} <span class="chip-count">{{ tables|selectattr('status','equalto',key)|list|length }}</span></button>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="grid tables" data-filter-target="tables">
+  {% for t in tables %}
+  {% set img = foto('meja/' ~ t.table_number, 'meja/default') %}
+  <article class="table-card {{ t.status }}" data-status="{{ t.status }}">
+    <div class="table-photo {{ '' if img else 'felt' }}" {% if img %}style="background-image: url('{{ url_for('static', filename=img) }}')"{% endif %}>
+      <span class="table-no">{{ t.table_number }}</span>
+      {{ badge('table', t.status) }}
+    </div>
+    <div class="table-body">
+      <h3>Meja {{ t.table_number }}</h3>
+      {% if t.status == 'dipakai' %}
+        <p class="timer-line">{{ icon('clock', 16) }}
+          <span class="timer" data-elapsed data-start="{{ t.session.started_at.replace(' ', 'T') }}">00:00:00</span>
+          <small class="muted">sejak {{ t.session.started_at|jam }}</small></p>
+        {% if user.role in ('staff', 'owner') %}
+        <p class="muted small">Estimasi tagihan: <strong class="accent" data-cost data-start="{{ t.session.started_at.replace(' ', 'T') }}" data-rate="{{ rate }}" data-block="{{ block_minutes }}">–</strong></p>
+        {% endif %}
+        {% if t.session.customer %}<p class="muted small">Pemain: {{ t.session.customer }}</p>{% endif %}
+      {% elif t.status == 'dibooking' %}
+        <p class="muted small">Booking {{ t.current_booking.customer }} · {{ t.current_booking.start_at|jam }}–{{ t.current_booking.end_at|jam }}</p>
+      {% elif t.status == 'nonaktif' %}
+        <p class="muted small">Sedang tidak beroperasi.</p>
+      {% else %}
+        <p class="muted small">{% if t.next_booking %}Booking berikutnya pukul {{ t.next_booking.start_at|jam }}{% else %}Siap dipakai sekarang.{% endif %}</p>
+      {% endif %}
+
+      <div class="card-actions">
+        {% if user.role in ('staff', 'owner') %}
+          {% if t.status == 'tersedia' %}
+            <form method="POST" action="{{ url_for('start_walkin', table_id=t.id) }}">{{ csrf() }}
+              <button class="btn primary sm" type="submit">{{ icon('play', 14) }} Mulai Main</button></form>
+          {% elif t.status == 'dipakai' %}
+            <button class="btn danger sm" type="button" data-open-dialog="end-{{ t.session.id }}">{{ icon('stop', 14) }} Selesai &amp; Bayar</button>
+          {% elif t.status == 'dibooking' %}
+            <a class="btn ghost sm" href="{{ url_for('booking', status='aktif') }}">Lihat booking</a>
+          {% endif %}
+          {% if user.role == 'owner' and t.status != 'dipakai' %}
+            <form method="POST" action="{{ url_for('toggle_table', table_id=t.id) }}">{{ csrf() }}
+              <button class="btn ghost sm" type="submit">{{ 'Aktifkan' if t.status == 'nonaktif' else 'Nonaktifkan' }}</button></form>
+          {% endif %}
+        {% elif user.role == 'member' and t.status != 'nonaktif' %}
+          <a class="btn {{ 'primary' if t.status == 'tersedia' else 'ghost' }} sm" href="{{ url_for('booking', table=t.id) }}">{{ icon('calendar', 14) }} Booking Meja</a>
+        {% endif %}
+      </div>
+    </div>
+  </article>
+
+  {% if t.status == 'dipakai' and user.role in ('staff', 'owner') %}
+  <dialog id="end-{{ t.session.id }}" class="dialog">
+    <form method="POST" action="{{ url_for('end_session', session_id=t.session.id) }}">
+      {{ csrf() }}
+      <h3>Selesai bermain · Meja {{ t.table_number }}</h3>
+      <div class="bill">
+        <div><small>Mulai</small><strong>{{ t.session.started_at|jam }}</strong></div>
+        <div><small>Durasi</small><strong data-elapsed data-start="{{ t.session.started_at.replace(' ', 'T') }}">–</strong></div>
+        <div class="bill-total"><small>Total tagihan</small>
+          <strong data-cost data-start="{{ t.session.started_at.replace(' ', 'T') }}" data-rate="{{ rate }}" data-block="{{ block_minutes }}">–</strong></div>
+      </div>
+      <p class="muted small">Dihitung per {{ block_minutes }} menit (dibulatkan ke atas, minimal 1 blok).</p>
+      <div class="radio-cards">
+        <label><input type="radio" name="method" value="cash" checked><span>{{ icon('cash', 20) }} Tunai</span></label>
+        <label><input type="radio" name="method" value="qris"><span>{{ icon('qr', 20) }} QRIS</span></label>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close-dialog>Batal</button>
+        <button class="btn primary" type="submit">{{ icon('check', 16) }} Terima Pembayaran</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
+  {% endfor %}
+</div>
+{% endblock %}

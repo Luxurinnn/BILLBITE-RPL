@@ -1,0 +1,28 @@
+{% extends "auth_base.html" %}
+{% block title %}Login{% endblock %}
+{% block auth_card %}
+<h1>Selamat datang</h1>
+<p class="muted">Masuk untuk melanjutkan ke FJ Billiard.</p>
+<form method="POST" action="{{ url_for('login') }}" class="stack">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <label class="field"><span>Email</span>
+    <input type="email" name="email" id="email" placeholder="nama@email.com" autocomplete="username" required autofocus></label>
+  <label class="field"><span>Password</span>
+    <input type="password" name="password" id="password" placeholder="••••••••" autocomplete="current-password" required></label>
+  <button class="btn primary block" type="submit">Masuk</button>
+</form>
+<p class="center muted small">Belum punya akun? <a href="{{ url_for('register') }}">Daftar sebagai member</a></p>
+
+{% if demo_mode %}
+<div class="demo-box">
+  <span class="demo-title">Akun · klik untuk mengisi</span>
+  <div class="demo-chips">
+    <button type="button" class="chip" data-fill="user@gmail.com|user">Member</button>
+    <button type="button" class="chip" data-fill="staff@fjbilliard.com|staff123">Kasir</button>
+    <button type="button" class="chip" data-fill="kitchen@fjbilliard.com|kitchen123">Dapur</button>
+    <button type="button" class="chip" data-fill="waiter@fjbilliard.com|waiter123">Pelayan</button>
+    <button type="button" class="chip" data-fill="owner@fjbilliard.com|owner123">Owner</button>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

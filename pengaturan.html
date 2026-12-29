@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from '_macros.html' import icon, csrf %}
+{% block title %}Pengaturan{% endblock %}
+{% block heading %}Pengaturan{% endblock %}
+{% block subheading %}Tarif, pengguna, dan jejak aktivitas{% endblock %}
+{% block content %}
+<div class="split">
+  <section class="card">
+    <div class="card-head"><h3>Tarif meja</h3></div>
+    <p class="muted small">Tarif berlaku untuk sesi baru dan estimasi biaya booking. Tagihan dihitung per {{ block_minutes }} menit.</p>
+    <form method="POST" action="{{ url_for('set_rate') }}" class="stack">
+      {{ csrf() }}
+      <label class="field"><span>Tarif per jam (Rp)</span>
+        <input type="number" name="hourly_rate" value="{{ rate }}" min="1000" max="1000000" step="1000" required></label>
+      <button class="btn primary" type="submit">Simpan tarif</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>Aktivitas terbaru</h3></div>
+    <ul class="log">
+      {% for l in logs %}
+      <li><span class="dot ok"></span><div><strong>{{ l.action }}</strong> <span class="muted">{{ l.details }}</span>
+        <small class="muted block">{{ l.full_name or 'Sistem' }} · {{ l.created_at|tglwaktu }}</small></div></li>
+      {% else %}<li class="muted">Belum ada aktivitas.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section class="card flush">
+  <div class="card-head pad"><h3>Pengguna &amp; peran</h3><span class="muted small">Member baru dapat dijadikan kasir/dapur di sini</span></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Aktif</th><th></th></tr></thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td><strong>{{ u.full_name }}</strong>{% if u.id == user.id %} <span class="badge info">Anda</span>{% endif %}</td>
+          <td class="muted">{{ u.email }}</td>
+          {% if u.id == user.id %}
+            <td>{{ ROLE_LABEL[u.role] }}</td><td>–</td><td></td>
+          {% else %}
+            <td><select name="role" form="uf-{{ u.id }}" aria-label="Peran">
+              {% for key, label in ROLE_LABEL.items() %}<option value="{{ key }}" {{ 'selected' if key == u.role }}>{{ label }}</option>{% endfor %}</select></td>
+            <td><label class="check"><input type="checkbox" name="is_active" value="1" form="uf-{{ u.id }}" {{ 'checked' if u.is_active }}></label></td>
+            <td class="num">
+              <form id="uf-{{ u.id }}" method="POST" action="{{ url_for('set_user', user_id=u.id) }}">{{ csrf() }}
+                <button class="btn ghost sm" type="submit">Simpan</button></form></td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

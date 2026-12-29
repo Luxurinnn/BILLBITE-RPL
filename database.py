@@ -17,7 +17,7 @@ SCHEMA = """
             email TEXT NOT NULL UNIQUE COLLATE NOCASE,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'member'
-                CHECK (role IN ('member', 'owner', 'staff', 'kitchen')),
+                CHECK (role IN ('member', 'owner', 'staff', 'kitchen', 'waiter')),
             email_verified INTEGER NOT NULL DEFAULT 0
                 CHECK (email_verified IN (0, 1)),
             is_active INTEGER NOT NULL DEFAULT 1
@@ -39,7 +39,7 @@ SCHEMA = """
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email TEXT NOT NULL COLLATE NOCASE,
             role TEXT NOT NULL
-                CHECK (role IN ('owner', 'staff', 'kitchen')),
+                CHECK (role IN ('owner', 'staff', 'kitchen', 'waiter')),
             invite_code_hash TEXT NOT NULL UNIQUE,
             expires_at TEXT NOT NULL,
             used_at TEXT,
@@ -183,6 +183,60 @@ def get_connection():
     return conn
 
 
+def migrate_waiter_role():
+    """Memperbarui constraint lama agar role waiter dapat disimpan."""
+    conn = get_connection()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        users_sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'"
+        ).fetchone()
+        if users_sql and "'waiter'" not in (users_sql["sql"] or ""):
+            conn.execute("CREATE TABLE users_waiter ("
+                         "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                         "full_name TEXT NOT NULL,"
+                         "email TEXT NOT NULL UNIQUE COLLATE NOCASE,"
+                         "password_hash TEXT NOT NULL,"
+                         "role TEXT NOT NULL DEFAULT 'member' "
+                         "CHECK (role IN ('member', 'owner', 'staff', 'kitchen', 'waiter')),"
+                         "email_verified INTEGER NOT NULL DEFAULT 0 "
+                         "CHECK (email_verified IN (0, 1)),"
+                         "is_active INTEGER NOT NULL DEFAULT 1 "
+                         "CHECK (is_active IN (0, 1)),"
+                         "created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+            conn.execute("""INSERT INTO users_waiter
+                            (id, full_name, email, password_hash, role, email_verified, is_active, created_at)
+                            SELECT id, full_name, email, password_hash, role, email_verified, is_active, created_at
+                            FROM users""")
+            conn.execute("DROP TABLE users")
+            conn.execute("ALTER TABLE users_waiter RENAME TO users")
+
+        invites_sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='staff_invites'"
+        ).fetchone()
+        if invites_sql and "'waiter'" not in (invites_sql["sql"] or ""):
+            conn.execute("CREATE TABLE staff_invites_waiter ("
+                         "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                         "email TEXT NOT NULL COLLATE NOCASE,"
+                         "role TEXT NOT NULL "
+                         "CHECK (role IN ('owner', 'staff', 'kitchen', 'waiter')),"
+                         "invite_code_hash TEXT NOT NULL UNIQUE,"
+                         "expires_at TEXT NOT NULL,"
+                         "used_at TEXT,"
+                         "created_by INTEGER,"
+                         "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL)")
+            conn.execute("""INSERT INTO staff_invites_waiter
+                            (id, email, role, invite_code_hash, expires_at, used_at, created_by)
+                            SELECT id, email, role, invite_code_hash, expires_at, used_at, created_by
+                            FROM staff_invites""")
+            conn.execute("DROP TABLE staff_invites")
+            conn.execute("ALTER TABLE staff_invites_waiter RENAME TO staff_invites")
+        conn.commit()
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.close()
+
+
 def create_database():
     """Membuat semua tabel bila belum ada."""
     conn = get_connection()
@@ -191,6 +245,7 @@ def create_database():
         conn.commit()
     finally:
         conn.close()
+    migrate_waiter_role()
 
 
 if __name__ == "__main__":

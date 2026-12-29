@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }}{% endblock %}
+{% block layout %}
+<div class="error-page">
+  <div class="error-code">{{ code }}</div>
+  <h1>{{ 'Akses ditolak' if code == 403 else ('Halaman tidak ditemukan' if code == 404 else 'Terjadi kesalahan') }}</h1>
+  <p class="muted">{{ message }}</p>
+  <a class="btn primary" href="{{ url_for('dashboard') if user else url_for('login') }}">Kembali</a>
+</div>
+{% endblock %}

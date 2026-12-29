@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from '_macros.html' import icon, badge, empty %}
+{% block title %}Dashboard{% endblock %}
+{% block heading %}Dashboard{% endblock %}
+{% block subheading %}Ringkasan aktivitas FJ Billiard hari ini{% endblock %}
+{% block content %}
+{% set hero = foto('hero') %}
+<section class="banner {{ '' if hero else 'felt' }}" {% if hero %}style="background-image: url('{{ url_for('static', filename=hero) }}')"{% endif %}>
+  <div class="banner-inner">
+    <span class="eyebrow">{{ ROLE_LABEL[user.role] }}</span>
+    <h2>Halo, {{ user.full_name.split()[0] }} 👋</h2>
+    <p>
+      {% if user.role == 'member' %}Siap bermain? Ada <strong>{{ tables_free }} meja</strong> tersedia sekarang, tarif {{ rate|rupiah }}/jam.
+      {% elif user.role == 'kitchen' %}Ada <strong>{{ orders_active }} pesanan</strong> aktif yang perlu ditangani.
+      {% elif user.role == 'waiter' %}Ada <strong>{{ orders_active }}</strong> pesanan aktif untuk dilayani.
+      {% else %}<strong>{{ tables_in_use }}</strong> dari {{ tables|length }} meja sedang dipakai &middot; <strong>{{ pending_bookings }}</strong> booking menunggu konfirmasi.{% endif %}
+    </p>
+    <div class="row">
+      {% if user.role == 'member' %}
+        <a class="btn primary" href="{{ url_for('booking') }}">{{ icon('calendar') }} Booking Meja</a>
+        <a class="btn glass" href="{{ url_for('menu') }}">{{ icon('menu') }} Pesan Menu</a>
+      {% elif user.role == 'kitchen' %}
+        <a class="btn primary" href="{{ url_for('pesanan') }}">{{ icon('orders') }} Buka Antrian Pesanan</a>
+      {% elif user.role == 'waiter' %}
+        <a class="btn primary" href="{{ url_for('pesanan') }}">{{ icon('orders') }} Kelola Pesanan</a>
+        <a class="btn glass" href="{{ url_for('menu') }}">{{ icon('menu') }} Ambil Pesanan</a>
+      {% else %}
+        <a class="btn primary" href="{{ url_for('meja') }}">{{ icon('table') }} Kelola Meja</a>
+        <a class="btn glass" href="{{ url_for('booking', status='menunggu') }}">{{ icon('calendar') }} Booking Masuk</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="stats">
+  {% if user.role in ('staff', 'owner') %}
+    <div class="stat"><span class="stat-ico ok">{{ icon('wallet', 20) }}</span><div><small>Pendapatan hari ini</small><strong>{{ revenue_today|rupiah }}</strong></div></div>
+    <div class="stat"><span class="stat-ico live">{{ icon('table', 20) }}</span><div><small>Meja terpakai</small><strong>{{ tables_in_use }} <em>/ {{ tables|length }}</em></strong></div></div>
+    <div class="stat"><span class="stat-ico warn">{{ icon('calendar', 20) }}</span><div><small>Booking hari ini</small><strong>{{ bookings_today }}</strong></div></div>
+    <div class="stat"><span class="stat-ico info">{{ icon('orders', 20) }}</span><div><small>Pesanan aktif</small><strong>{{ orders_active }}</strong></div></div>
+  {% elif user.role == 'kitchen' %}
+    <div class="stat"><span class="stat-ico info">{{ icon('orders', 20) }}</span><div><small>Pesanan aktif</small><strong>{{ orders_active }}</strong></div></div>
+    <div class="stat"><span class="stat-ico live">{{ icon('table', 20) }}</span><div><small>Meja terpakai</small><strong>{{ tables_in_use }} <em>/ {{ tables|length }}</em></strong></div></div>
+  {% elif user.role == 'waiter' %}
+    <div class="stat"><span class="stat-ico info">{{ icon('orders', 20) }}</span><div><small>Pesanan aktif</small><strong>{{ orders_active }}</strong></div></div>
+    <div class="stat"><span class="stat-ico live">{{ icon('table', 20) }}</span><div><small>Meja terpakai</small><strong>{{ tables_in_use }} <em>/ {{ tables|length }}</em></strong></div></div>
+  {% else %}
+    <div class="stat"><span class="stat-ico ok">{{ icon('table', 20) }}</span><div><small>Meja tersedia</small><strong>{{ tables_free }} <em>/ {{ tables|length }}</em></strong></div></div>
+    <div class="stat"><span class="stat-ico warn">{{ icon('clock', 20) }}</span><div><small>Tarif per jam</small><strong>{{ rate|rupiah }}</strong></div></div>
+    <div class="stat"><span class="stat-ico info">{{ icon('calendar', 20) }}</span><div><small>Booking aktif saya</small><strong>{{ my_bookings|length }}</strong></div></div>
+  {% endif %}
+</section>
+
+<div class="split">
+  <section class="card">
+    <div class="card-head"><h3>Status meja</h3><a class="link" href="{{ url_for('meja') }}">Lihat semua</a></div>
+    <div class="mini-tables">
+      {% for t in tables %}
+      <a class="mini {{ t.status }}" href="{{ url_for('meja') }}" title="Meja {{ t.table_number }} · {{ STATUS['table'][t.status][0] }}">{{ t.table_number }}</a>
+      {% endfor %}
+    </div>
+    <div class="legend">
+      <span><i class="dot ok"></i>Tersedia</span><span><i class="dot live"></i>Dipakai</span>
+      <span><i class="dot warn"></i>Dibooking</span><span><i class="dot muted"></i>Nonaktif</span>
+    </div>
+  </section>
+
+  {% if revenue_series is defined %}
+  <section class="card">
+    <div class="card-head"><h3>Pendapatan 7 hari</h3><span class="muted small">{{ week_total|rupiah }}</span></div>
+    <div class="bars">
+      {% for s in revenue_series %}
+      <div class="bar-col" title="{{ s.date|tgl }}: {{ s.total|rupiah }}">
+        <span class="bar-val">{{ (s.total / 1000)|round|int }}k</span>
+        <div class="bar" style="height: {{ s.pct }}%"></div>
+        <small>{{ s.date[8:] }}/{{ s.date[5:7] }}</small>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+
+<div class="split">
+  {% if upcoming is defined or my_bookings is defined %}
+  {% set blist = upcoming if upcoming is defined else my_bookings %}
+  <section class="card">
+    <div class="card-head"><h3>{{ 'Booking mendatang' if user.role != 'member' else 'Booking saya' }}</h3><a class="link" href="{{ url_for('booking') }}">Semua</a></div>
+    {% for b in blist %}
+    <div class="list-row">
+      <div class="date-pill"><strong>{{ b.start_at[8:10] }}</strong><small>{{ b.start_at|bln }}</small></div>
+      <div class="grow"><strong>Meja {{ b.table_number }}</strong>
+        <small class="muted">{{ b.start_at|jam }}–{{ b.end_at|jam }}{% if b.customer is defined %} · {{ b.customer }}{% endif %}</small></div>
+      {{ badge('booking', b.status) }}
+    </div>
+    {% else %}{{ empty('Belum ada booking', 'Booking baru akan muncul di sini.', 'calendar') }}{% endfor %}
+  </section>
+  {% endif %}
+
+  {% set olist = orders_recent if orders_recent is defined else my_orders %}
+  {% if olist is defined %}
+  <section class="card">
+    <div class="card-head"><h3>Pesanan aktif</h3><a class="link" href="{{ url_for('pesanan') }}">Semua</a></div>
+    {% for o in olist %}
+    <div class="list-row">
+      <div class="grow"><strong>{{ o.order_number }}</strong>
+        <small class="muted">{{ o['items']|map(attribute='item_name')|join(', ')|truncate(38) }}</small></div>
+      {{ badge('order', o.status) }}
+    </div>
+    {% else %}{{ empty('Tidak ada pesanan aktif', 'Pesanan baru akan muncul di sini.', 'orders') }}{% endfor %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

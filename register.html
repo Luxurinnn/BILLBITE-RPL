@@ -1,0 +1,21 @@
+{% extends "auth_base.html" %}
+{% block title %}Daftar{% endblock %}
+{% block auth_card %}
+<h1>Buat akun member</h1>
+<p class="muted">Daftar untuk booking meja dan memesan makanan.</p>
+<form method="POST" action="{{ url_for('register') }}" class="stack">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <label class="field"><span>Nama lengkap</span>
+    <input type="text" name="full_name" placeholder="Nama Anda" minlength="3" required autofocus value="{{ request.form.full_name }}"></label>
+  <label class="field"><span>Email</span>
+    <input type="email" name="email" placeholder="nama@email.com" required value="{{ request.form.email }}"></label>
+  <div class="two">
+    <label class="field"><span>Password</span>
+      <input type="password" name="password" placeholder="Min. 6 karakter" minlength="6" required autocomplete="new-password"></label>
+    <label class="field"><span>Ulangi password</span>
+      <input type="password" name="confirm" placeholder="Ulangi" minlength="6" required autocomplete="new-password"></label>
+  </div>
+  <button class="btn primary block" type="submit">Daftar</button>
+</form>
+<p class="center muted small">Sudah punya akun? <a href="{{ url_for('login') }}">Masuk</a></p>
+{% endblock %}

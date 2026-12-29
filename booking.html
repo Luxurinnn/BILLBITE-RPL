@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from '_macros.html' import icon, badge, csrf, empty, chips %}
+{% block title %}Booking{% endblock %}
+{% block heading %}Booking Meja{% endblock %}
+{% block subheading %}Pilih meja, tanggal, dan jam. Jam operasional {{ '%02d' % open_hour }}:00 – {{ '%02d' % (close_hour % 24) }}:00{% endblock %}
+{% block content %}
+<div class="booking-layout">
+  <!-- ========== FORM BOOKING ========== -->
+  <section class="card sticky" id="bookingCard" data-rate="{{ rate }}" data-open="{{ open_hour }}" data-close="{{ close_hour }}" data-today="{{ today }}">
+    <div class="card-head"><h3>{{ 'Buat booking' if user.role == 'member' else 'Booking untuk member' }}</h3></div>
+    <form method="POST" action="{{ url_for('booking_create') }}" class="stack" id="bookingForm">
+      {{ csrf() }}
+      {% if members %}
+      <label class="field"><span>Member</span>
+        <select name="customer_id" required>
+          <option value="">Pilih member…</option>
+          {% for m in members %}<option value="{{ m.id }}">{{ m.full_name }}</option>{% endfor %}
+        </select></label>
+      {% endif %}
+
+      <label class="field"><span>Meja</span>
+        <select name="table_id" id="bkTable" required>
+          {% for t in tables if t.status != 'nonaktif' %}
+          <option value="{{ t.id }}" {{ 'selected' if selected_table == t.id }}>Meja {{ t.table_number }}{% if t.status == 'dipakai' %} (sedang dipakai){% endif %}</option>
+          {% endfor %}
+        </select></label>
+
+      <div class="two">
+        <label class="field"><span>Tanggal</span>
+          <input type="date" name="date" id="bkDate" value="{{ today }}" min="{{ today }}" max="{{ max_date }}" required></label>
+        <label class="field"><span>Jam mulai</span>
+          <select name="start" id="bkStart" required>
+            {% for t in times %}<option value="{{ t }}" {{ 'selected' if t == '19:00' }}>{{ t }}</option>{% endfor %}
+          </select></label>
+      </div>
+
+      <div class="field"><span>Durasi</span>
+        <div class="segmented" id="bkHours">
+          {% for h in range(1, max_hours + 1) %}
+          <label><input type="radio" name="hours" value="{{ h }}" {{ 'checked' if h == 2 }}><span>{{ h }} jam</span></label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="field"><span>Ketersediaan hari ini <small class="muted">(klik kolom hijau untuk memilih jam)</small></span>
+        <div class="timeline" id="timeline" aria-label="Jadwal ketersediaan meja"></div>
+        <div class="timeline-axis" id="timelineAxis"></div>
+        <div class="legend"><span><i class="dot ok"></i>Kosong</span><span><i class="dot warn"></i>Terisi</span><span><i class="dot accent"></i>Pilihan Anda</span></div>
+      </div>
+
+      <div class="summary" id="bkSummary">
+        <div><small>Waktu</small><strong id="sumTime">–</strong></div>
+        <div><small>Estimasi biaya</small><strong id="sumCost">–</strong></div>
+      </div>
+      <p class="form-warning" id="bkWarning" hidden></p>
+
+      <button class="btn primary block" type="submit" id="bkSubmit">{{ icon('calendar', 16) }} {{ 'Ajukan Booking' if user.role == 'member' else 'Buat & Konfirmasi' }}</button>
+      <p class="muted small center">
+        {% if user.role == 'member' %}Booking akan menunggu konfirmasi kasir (maks. {{ hold_minutes }} menit). Biaya dibayar saat selesai bermain.
+        {% else %}Booking yang dibuat kasir langsung terkonfirmasi.{% endif %}</p>
+    </form>
+  </section>
+
+  <!-- ========== DAFTAR BOOKING ========== -->
+  <section class="booking-list">
+    {{ chips([('semua','Semua',counts.semua),('menunggu','Menunggu',counts.menunggu),('aktif','Terkonfirmasi',counts.aktif),('riwayat','Riwayat',counts.riwayat)], status_filter, '?status=') }}
+
+    {% for b in bookings %}
+    <article class="booking-card {{ b.status }}">
+      <div class="booking-time">
+        <strong>{{ b.start_at|jam }}</strong><small>{{ b.start_at|tgl }}</small>
+      </div>
+      <div class="grow">
+        <div class="booking-title"><strong>Meja {{ b.table_number }}</strong> {{ badge('booking', b.status) }}</div>
+        <p class="muted small">{{ b.start_at|jam }} – {{ b.end_at|jam }} · {{ b.booking_code }}{% if user.role != 'member' %} · {{ b.customer }}{% endif %}</p>
+        {% if b.status == 'pending' %}<p class="small warn-text">Menunggu konfirmasi kasir</p>{% endif %}
+      </div>
+      <div class="card-actions">
+        {% if user.role in ('staff', 'owner') %}
+          {% if b.status == 'pending' %}
+          <form method="POST" action="{{ url_for('booking_action', booking_id=b.id, action='konfirmasi') }}">{{ csrf() }}
+            <button class="btn primary sm" type="submit">{{ icon('check', 14) }} Konfirmasi</button></form>
+          {% endif %}
+          {% if b.status == 'confirmed' and b.start_at[:10] == today and b.id not in active_sessions and b.table_id not in busy_tables %}
+          <form method="POST" action="{{ url_for('booking_action', booking_id=b.id, action='mulai') }}">{{ csrf() }}
+            <button class="btn primary sm" type="submit">{{ icon('play', 14) }} Mulai Sesi</button></form>
+          {% endif %}
+        {% endif %}
+        {% if b.status in ('pending', 'confirmed') and b.id not in active_sessions %}
+        <form method="POST" action="{{ url_for('booking_action', booking_id=b.id, action='batal') }}" data-confirm="Batalkan booking {{ b.booking_code }}?">{{ csrf() }}
+          <button class="btn ghost sm danger-text" type="submit">Batalkan</button></form>
+        {% elif b.id in active_sessions %}<span class="badge live">Sedang bermain</span>{% endif %}
+      </div>
+    </article>
+    {% else %}
+    {{ empty('Belum ada booking', 'Buat booking pertama Anda lewat formulir di samping.', 'calendar') }}
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/booking.js') }}"></script>{% endblock %}
