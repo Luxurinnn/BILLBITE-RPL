@@ -59,7 +59,8 @@ def _load_secret_key():
 
 
 app.secret_key = _load_secret_key()
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  MAX_CONTENT_LENGTH=3 * 1024 * 1024)
 
 if not DB_PATH.exists():  # pertama kali dijalankan: buat database + data demo otomatis
     from setup_demo import main as seed_demo
@@ -128,7 +129,7 @@ def load_user_and_check_csrf():
     user_id = session.get("user_id")
     if user_id:
         row = get_db().execute(
-            "SELECT id, full_name, email, role, is_active FROM users WHERE id = ?", (user_id,)
+            "SELECT id, full_name, email, role, is_active, profile_photo FROM users WHERE id = ?", (user_id,)
         ).fetchone()
         if row and row["is_active"]:
             g.user = row
@@ -248,9 +249,10 @@ def table_overview():
 @app.errorhandler(400)
 @app.errorhandler(403)
 @app.errorhandler(404)
+@app.errorhandler(413)
 def show_error(error):
     messages = {400: "Permintaan tidak valid.", 403: "Anda tidak punya akses ke halaman ini.",
-                404: "Halaman tidak ditemukan."}
+                404: "Halaman tidak ditemukan.", 413: "Ukuran permintaan terlalu besar."}
     detail = error.description if error.code == 400 else messages.get(error.code, "")
     return render_template("error.html", code=error.code, message=detail), error.code
 
@@ -316,6 +318,73 @@ def logout():
     session.clear()
     flash("Anda sudah keluar.", "info")
     return redirect(url_for("login"))
+
+
+@app.route("/profil", methods=["GET", "POST"])
+@login_required
+def profil():
+    if request.method == "POST":
+        name = request.form.get("full_name", "").strip()
+        if len(name) < 3 or len(name) > 80:
+            flash("Nickname harus terdiri dari 3–80 karakter.", "error")
+            return redirect(url_for("profil"))
+
+        photo = request.files.get("profile_photo")
+        photo_data = photo.read(2 * 1024 * 1024 + 1) if photo and photo.filename else b""
+        extension = None
+        if photo_data:
+            if len(photo_data) > 2 * 1024 * 1024:
+                flash("Ukuran foto maksimal 2 MB.", "error")
+                return redirect(url_for("profil"))
+            if photo_data.startswith(b"\xff\xd8\xff"):
+                extension = ".jpg"
+            elif photo_data.startswith(b"\x89PNG\r\n\x1a\n"):
+                extension = ".png"
+            elif photo_data.startswith(b"RIFF") and photo_data[8:12] == b"WEBP":
+                extension = ".webp"
+            else:
+                flash("Format foto harus JPG, PNG, atau WEBP.", "error")
+                return redirect(url_for("profil"))
+
+        db = get_db()
+        if extension:
+            filename = secrets.token_hex(16) + extension
+            photo_path = Path("uploads") / "profiles" / filename
+            destination = BASE_DIR / "static" / photo_path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(photo_data)
+            db.execute("UPDATE users SET full_name=?, profile_photo=? WHERE id=?",
+                       (name, photo_path.as_posix(), g.user["id"]))
+        else:
+            db.execute("UPDATE users SET full_name=? WHERE id=?", (name, g.user["id"]))
+        log_action("profile_update", f"Profil diperbarui: {name}")
+        db.commit()
+        flash("Profil berhasil diperbarui.", "success")
+        return redirect(url_for("profil"))
+    return render_template("profil.html")
+
+
+@app.route("/profil/password", methods=["POST"])
+@login_required
+def ubah_password():
+    current_password = request.form.get("current_password", "")
+    new_password = request.form.get("new_password", "")
+    confirm_password = request.form.get("confirm_password", "")
+    row = get_db().execute("SELECT password_hash FROM users WHERE id=?", (g.user["id"],)).fetchone()
+
+    if not check_password_hash(row["password_hash"], current_password):
+        flash("Password saat ini tidak sesuai.", "error")
+    elif len(new_password) < 6:
+        flash("Password baru minimal 6 karakter.", "error")
+    elif new_password != confirm_password:
+        flash("Konfirmasi password baru tidak sama.", "error")
+    else:
+        get_db().execute("UPDATE users SET password_hash=? WHERE id=?",
+                         (generate_password_hash(new_password), g.user["id"]))
+        log_action("password_update", "Password akun diperbarui")
+        get_db().commit()
+        flash("Password berhasil diubah.", "success")
+    return redirect(url_for("profil"))
 
 
 # =====================================================================
@@ -420,16 +489,6 @@ def end_session(session_id):
     db.execute("UPDATE sessions SET status='completed', ended_at=? WHERE id=?", (end, session_id))
     if sess["booking_id"]:
         db.execute("UPDATE bookings SET status='completed' WHERE id=?", (sess["booking_id"],))
-        booking_payment = db.execute(
-            "SELECT id FROM payments WHERE booking_id=? AND status='paid' ORDER BY id DESC LIMIT 1",
-            (sess["booking_id"],)).fetchone()
-        if booking_payment:
-            db.execute("UPDATE payments SET session_id=? WHERE id=?", (session_id, booking_payment["id"]))
-            log_action("session_end", f"Meja {sess['table_number']} - {round(minutes)} menit - Rp{amount}")
-            db.commit()
-            flash(f"Meja {sess['table_number']} selesai: {round(minutes)} menit. Pembayaran booking sudah lunas "
-                  f"sebelum bermain.", "success")
-            return redirect(url_for("meja"))
     ref = "QRIS-" + secrets.token_hex(4).upper() if method == "qris" else None
     db.execute("""INSERT INTO payments (payment_code, booking_id, session_id, recorded_by, method, amount,
                   status, provider_reference, paid_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?)""",
@@ -488,12 +547,7 @@ def booking():
     is_staff = g.user["role"] in SERVICE_ROLES
     status_filter = request.args.get("status", "semua")
     groups = {"menunggu": ("pending",), "aktif": ("confirmed",), "riwayat": ("completed", "cancelled", "expired")}
-    sql = """SELECT b.*, bt.table_number, u.full_name AS customer,
-                    (SELECT p.id FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) AS payment_id,
-                    (SELECT p.status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) AS payment_status,
-                    (SELECT p.method FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) AS payment_method,
-                    (SELECT p.amount FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) AS payment_amount
-             FROM bookings b
+    sql = """SELECT b.*, bt.table_number, u.full_name AS customer FROM bookings b
              JOIN billiard_tables bt ON bt.id=b.table_id JOIN users u ON u.id=b.customer_id WHERE 1=1"""
     params = []
     if not is_staff:
@@ -571,19 +625,6 @@ def booking_create():
     db.execute("INSERT INTO bookings (booking_code, customer_id, table_id, start_at, end_at, status, created_at)"
                " VALUES (?, ?, ?, ?, ?, ?, ?)",
                (code, customer_id, table_id, fmt(start_dt), fmt(end_dt), status, fmt(now())))
-    booking_id = db.execute("SELECT id FROM bookings WHERE booking_code=?", (code,)).fetchone()["id"]
-    method = request.form.get("method", "qris")
-    if method not in ("cash", "qris"):
-        method = "qris"
-    amount = get_rate() * hours
-    payment_status = "paid" if is_staff else "pending"
-    provider_reference = ("QRIS-" + secrets.token_hex(4).upper()) if is_staff and method == "qris" else None
-    payment_code = unique_code("PAY", "payments", "payment_code")
-    db.execute("""INSERT INTO payments (payment_code, booking_id, recorded_by, method, amount, status,
-                  provider_reference, paid_at, created_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-               (payment_code, booking_id, g.user["id"] if is_staff else None, method, amount,
-                payment_status, provider_reference, fmt(now()) if is_staff else None, fmt(now())))
     log_action("booking_create", f"{code} Meja {table['table_number']}")
     db.commit()
     if is_staff:
@@ -610,8 +651,6 @@ def booking_action(booking_id, action):
             flash("Sesi untuk booking ini sudah berjalan.", "error")
         else:
             db.execute("UPDATE bookings SET status='cancelled' WHERE id=?", (booking_id,))
-            db.execute("""UPDATE payments SET status=CASE WHEN status='paid' THEN 'refunded'
-                          ELSE 'failed' END WHERE booking_id=?""", (booking_id,))
             log_action("booking_cancel", b["booking_code"])
             db.commit()
             flash(f"Booking {b['booking_code']} dibatalkan.", "success")
@@ -619,20 +658,6 @@ def booking_action(booking_id, action):
         if b["status"] != "pending":
             flash("Booking ini sudah tidak menunggu konfirmasi.", "error")
         else:
-            payment = db.execute(
-                "SELECT id, method, status FROM payments WHERE booking_id=? ORDER BY id DESC LIMIT 1",
-                (booking_id,)).fetchone()
-            if not payment:
-                flash("Pembayaran booking tidak ditemukan.", "error")
-                return redirect(url_for("booking"))
-            if payment["status"] == "pending" and payment["method"] == "qris":
-                flash("Booking QRIS belum dibayar oleh member.", "error")
-                return redirect(url_for("booking"))
-            if payment["status"] != "paid":
-                db.execute("""UPDATE payments SET status='paid', paid_at=?, recorded_by=?, provider_reference=?
-                              WHERE id=?""",
-                           (fmt(now()), g.user["id"], "CASH-" + secrets.token_hex(4).upper(),
-                            payment["id"]))
             db.execute("UPDATE bookings SET status='confirmed' WHERE id=?", (booking_id,))
             log_action("booking_confirm", b["booking_code"])
             db.commit()
@@ -945,22 +970,16 @@ def transaksi():
 @roles_required("member", *STAFF_ROLES)
 def pay(payment_id):
     db = get_db()
-    p = db.execute("""SELECT p.*, o.customer_id AS order_customer,
-                             b.customer_id AS booking_customer
-                      FROM payments p
-                      LEFT JOIN orders o ON o.id = p.order_id
-                      LEFT JOIN bookings b ON b.id = p.booking_id
-                      WHERE p.id=?""", (payment_id,)).fetchone()
+    p = db.execute("""SELECT p.*, o.customer_id AS order_customer FROM payments p
+                      LEFT JOIN orders o ON o.id = p.order_id WHERE p.id=?""", (payment_id,)).fetchone()
     if not p:
         abort(404)
     is_staff = g.user["role"] in STAFF_ROLES
-    is_cashier = g.user["role"] in STAFF_ROLES
+    # member hanya boleh membayar pesanannya sendiri lewat QRIS (simulasi); tunai harus dikonfirmasi kasir
+    is_cashier = g.user["role"] == "staff"
     if (p["status"] != "pending"
-            or (is_cashier and not p["order_id"] and not p["booking_id"])
-            or (not is_staff and not (
-                (p["order_customer"] == g.user["id"] and p["method"] == "qris")
-                or (p["booking_customer"] == g.user["id"] and p["method"] == "qris")
-            ))):
+            or (is_cashier and not p["order_id"])
+            or (not is_staff and not (p["order_customer"] == g.user["id"] and p["method"] == "qris"))):
         flash("Pembayaran ini tidak bisa diproses.", "error")
         return redirect(url_for("transaksi"))
     ts = fmt(now())
@@ -969,8 +988,6 @@ def pay(payment_id):
                (ts, g.user["id"] if is_staff else None, ref, payment_id))
     if p["order_id"]:
         db.execute("UPDATE orders SET status='queued' WHERE id=? AND status='awaiting_payment'", (p["order_id"],))
-    if p["booking_id"]:
-        db.execute("UPDATE bookings SET status='confirmed' WHERE id=? AND status='pending'", (p["booking_id"],))
     log_action("payment_paid", p["payment_code"])
     db.commit()
     flash(f"Pembayaran {p['payment_code']} ({helpers.rupiah(p['amount'])}) berhasil.", "success")

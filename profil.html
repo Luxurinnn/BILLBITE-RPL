@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from '_macros.html' import csrf %}
+{% block title %}Profil{% endblock %}
+{% block heading %}Profil saya{% endblock %}
+{% block subheading %}Kelola informasi akun dan keamanan Anda{% endblock %}
+{% block content %}
+<div class="profile-layout">
+  <section class="card">
+    <div class="card-head"><h3>Informasi profil</h3></div>
+    <div class="profile-preview">
+      {% if user.profile_photo %}
+      <img class="profile-photo" id="profilePhotoPreview" src="{{ url_for('static', filename=user.profile_photo) }}" alt="Foto profil {{ user.full_name }}">
+      {% else %}<span class="profile-photo profile-initial" id="profilePhotoPreview">{{ user.full_name[:1]|upper }}</span>{% endif %}
+      <div><strong>{{ user.full_name }}</strong><small class="muted block">{{ user.email }}</small></div>
+    </div>
+    <form method="POST" action="{{ url_for('profil') }}" enctype="multipart/form-data" class="stack">
+      {{ csrf() }}
+      <label class="field"><span>Nickname</span>
+        <input type="text" name="full_name" value="{{ user.full_name }}" minlength="3" maxlength="80" required autocomplete="nickname">
+      </label>
+      <label class="field"><span>Foto profil</span>
+        <input type="file" id="profilePhotoInput" name="profile_photo" accept="image/jpeg,image/png,image/webp">
+        <small class="muted">Pilih foto, lalu atur posisi dan zoom sebelum disimpan. JPG, PNG, atau WEBP.</small>
+      </label>
+      <button class="btn primary" type="submit">Simpan profil</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>Ganti password</h3></div>
+    <form method="POST" action="{{ url_for('ubah_password') }}" class="stack">
+      {{ csrf() }}
+      <label class="field"><span>Password saat ini</span>
+        <input type="password" name="current_password" required autocomplete="current-password">
+      </label>
+      <label class="field"><span>Password baru</span>
+        <input type="password" name="new_password" minlength="6" required autocomplete="new-password">
+      </label>
+      <label class="field"><span>Konfirmasi password baru</span>
+        <input type="password" name="confirm_password" minlength="6" required autocomplete="new-password">
+      </label>
+      <button class="btn primary" type="submit">Perbarui password</button>
+    </form>
+  </section>
+</div>
+
+<dialog class="dialog crop-dialog" id="profileCropDialog" aria-labelledby="cropDialogTitle">
+  <h3 id="cropDialogTitle">Atur foto profil</h3>
+  <p class="muted small">Geser foto untuk mengatur posisinya, lalu sesuaikan zoom.</p>
+  <canvas class="crop-canvas" id="profileCropCanvas" width="320" height="320" aria-label="Pratinjau potongan foto"></canvas>
+  <label class="field crop-zoom"><span>Zoom</span>
+    <input type="range" id="profileCropZoom" min="1" max="3" step="0.01" value="1">
+  </label>
+  <p class="form-warning crop-error" id="profileCropError" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button class="btn ghost" type="button" data-crop-cancel>Batal</button>
+    <button class="btn primary" type="button" id="profileCropApply">Gunakan foto</button>
+  </div>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/profile.js') }}"></script>
+{% endblock %}

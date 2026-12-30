@@ -84,3 +84,4 @@ BILLBITE/
 - Verifikasi email dilewati (semua akun langsung aktif) karena tidak memakai SMTP.
 - Kunci sesi disimpan di `secret.key` (dibuat otomatis) agar login tidak hilang saat server restart.
 - Semua form dilindungi token CSRF; password disimpan dalam bentuk hash.
+- Pengguna dapat mengubah nickname, memotong/menyesuaikan foto profil (JPG/PNG/WEBP maksimal 2 MB), dan password dari menu profil.

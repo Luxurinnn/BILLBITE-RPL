@@ -16,6 +16,7 @@ SCHEMA = """
             full_name TEXT NOT NULL,
             email TEXT NOT NULL UNIQUE COLLATE NOCASE,
             password_hash TEXT NOT NULL,
+            profile_photo TEXT,
             role TEXT NOT NULL DEFAULT 'member'
                 CHECK (role IN ('member', 'owner', 'staff', 'kitchen', 'waiter')),
             email_verified INTEGER NOT NULL DEFAULT 0
@@ -246,6 +247,14 @@ def create_database():
     finally:
         conn.close()
     migrate_waiter_role()
+    conn = get_connection()
+    try:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+        if "profile_photo" not in columns:
+            conn.execute("ALTER TABLE users ADD COLUMN profile_photo TEXT")
+            conn.commit()
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

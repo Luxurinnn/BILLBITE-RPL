@@ -28,10 +28,12 @@
       {% endfor %}
     </nav>
     <div class="side-bottom">
-      <div class="me">
-        <span class="avatar">{{ user.full_name[:1]|upper }}</span>
+      <a class="me profile-link" href="{{ url_for('profil') }}">
+        {% if user.profile_photo %}
+        <img class="avatar" src="{{ url_for('static', filename=user.profile_photo) }}" alt="Foto profil {{ user.full_name }}">
+        {% else %}<span class="avatar">{{ user.full_name[:1]|upper }}</span>{% endif %}
         <span class="me-text"><strong>{{ user.full_name }}</strong><small>{{ ROLE_LABEL[user.role] }}</small></span>
-      </div>
+      </a>
       <form action="{{ url_for('logout') }}" method="POST">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         <button class="nav-link logout" type="submit">{{ icon('logout') }}<span>Keluar</span></button>
