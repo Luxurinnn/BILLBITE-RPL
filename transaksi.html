@@ -31,9 +31,11 @@
           <td class="num"><strong>{{ p.amount|rupiah }}</strong></td>
           <td>{{ badge('payment', p.status) }}</td>
           <td class="num">
-            {% if p.status == 'pending' and (user.role == 'owner' or (user.role == 'staff' and p.order_id) or (user.role == 'member' and p.method == 'qris' and p.order_id)) %}
+            {% if p.status == 'pending' and (user.role == 'owner' or (user.role == 'staff' and p.order_id)) %}
             <form method="POST" action="{{ url_for('pay', payment_id=p.id) }}">{{ csrf() }}
               <button class="btn primary sm" type="submit">{{ 'Terima' if is_staff else 'Bayar' }}</button></form>
+            {% elif p.status == 'pending' and user.role == 'member' and p.method == 'qris' and p.order_id %}
+            <button class="btn primary sm" type="button" data-open-dialog="qris-payment-{{ p.id }}">{{ icon('qr', 14) }} Bayar QRIS</button>
             {% endif %}
           </td>
         </tr>
@@ -44,4 +46,22 @@
     </table>
   </div>
 </section>
+
+{% for p in payments %}
+  {% if p.status == 'pending' and user.role == 'member' and p.method == 'qris' and p.order_id %}
+  <dialog id="qris-payment-{{ p.id }}" class="dialog">
+    <form method="POST" action="{{ url_for('pay', payment_id=p.id) }}">
+      {{ csrf() }}
+      <h3>Bayar dengan QRIS</h3>
+      <div class="qr-box"><img src="{{ url_for('static', filename='img/qris.jpg') }}" alt="Kode QRIS untuk pembayaran"></div>
+      <p class="center"><strong class="accent big">{{ p.amount|rupiah }}</strong></p>
+      <p class="muted small center">Pindai kode QRIS, lalu tekan tombol setelah pembayaran selesai.</p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close-dialog>Tutup</button>
+        <button class="btn primary" type="submit">{{ icon('check', 16) }} Saya Sudah Bayar</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
+{% endfor %}
 {% endblock %}

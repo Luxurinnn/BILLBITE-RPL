@@ -67,7 +67,7 @@
     <form method="POST" action="{{ url_for('pay', payment_id=o.pay_id) }}">
       {{ csrf() }}
       <h3>Bayar dengan QRIS</h3>
-      <div class="qr-box" aria-hidden="true"><span></span><span></span><span></span><b>{{ icon('qr', 64) }}</b></div>
+      <div class="qr-box"><img src="{{ url_for('static', filename='img/qris.jpg') }}" alt="Kode QRIS untuk pembayaran"></div>
       <p class="center"><strong class="accent big">{{ o.total|rupiah }}</strong></p>
       <p class="muted small center">Simulasi untuk demo — tekan tombol di bawah untuk menandai pembayaran berhasil.</p>
       <div class="dialog-actions">

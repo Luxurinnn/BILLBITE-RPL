@@ -420,6 +420,16 @@ def end_session(session_id):
     db.execute("UPDATE sessions SET status='completed', ended_at=? WHERE id=?", (end, session_id))
     if sess["booking_id"]:
         db.execute("UPDATE bookings SET status='completed' WHERE id=?", (sess["booking_id"],))
+        booking_payment = db.execute(
+            "SELECT id FROM payments WHERE booking_id=? AND status='paid' ORDER BY id DESC LIMIT 1",
+            (sess["booking_id"],)).fetchone()
+        if booking_payment:
+            db.execute("UPDATE payments SET session_id=? WHERE id=?", (session_id, booking_payment["id"]))
+            log_action("session_end", f"Meja {sess['table_number']} - {round(minutes)} menit - Rp{amount}")
+            db.commit()
+            flash(f"Meja {sess['table_number']} selesai: {round(minutes)} menit. Pembayaran booking sudah lunas "
+                  f"sebelum bermain.", "success")
+            return redirect(url_for("meja"))
     ref = "QRIS-" + secrets.token_hex(4).upper() if method == "qris" else None
     db.execute("""INSERT INTO payments (payment_code, booking_id, session_id, recorded_by, method, amount,
                   status, provider_reference, paid_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?)""",
@@ -478,7 +488,12 @@ def booking():
     is_staff = g.user["role"] in SERVICE_ROLES
     status_filter = request.args.get("status", "semua")
     groups = {"menunggu": ("pending",), "aktif": ("confirmed",), "riwayat": ("completed", "cancelled", "expired")}
-    sql = """SELECT b.*, bt.table_number, u.full_name AS customer FROM bookings b
+    sql = """SELECT b.*, bt.table_number, u.full_name AS customer,
+                    (SELECT p.id FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) AS payment_id,
+                    (SELECT p.status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) AS payment_status,
+                    (SELECT p.method FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) AS payment_method,
+                    (SELECT p.amount FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) AS payment_amount
+             FROM bookings b
              JOIN billiard_tables bt ON bt.id=b.table_id JOIN users u ON u.id=b.customer_id WHERE 1=1"""
     params = []
     if not is_staff:
@@ -556,6 +571,19 @@ def booking_create():
     db.execute("INSERT INTO bookings (booking_code, customer_id, table_id, start_at, end_at, status, created_at)"
                " VALUES (?, ?, ?, ?, ?, ?, ?)",
                (code, customer_id, table_id, fmt(start_dt), fmt(end_dt), status, fmt(now())))
+    booking_id = db.execute("SELECT id FROM bookings WHERE booking_code=?", (code,)).fetchone()["id"]
+    method = request.form.get("method", "qris")
+    if method not in ("cash", "qris"):
+        method = "qris"
+    amount = get_rate() * hours
+    payment_status = "paid" if is_staff else "pending"
+    provider_reference = ("QRIS-" + secrets.token_hex(4).upper()) if is_staff and method == "qris" else None
+    payment_code = unique_code("PAY", "payments", "payment_code")
+    db.execute("""INSERT INTO payments (payment_code, booking_id, recorded_by, method, amount, status,
+                  provider_reference, paid_at, created_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               (payment_code, booking_id, g.user["id"] if is_staff else None, method, amount,
+                payment_status, provider_reference, fmt(now()) if is_staff else None, fmt(now())))
     log_action("booking_create", f"{code} Meja {table['table_number']}")
     db.commit()
     if is_staff:
@@ -582,6 +610,8 @@ def booking_action(booking_id, action):
             flash("Sesi untuk booking ini sudah berjalan.", "error")
         else:
             db.execute("UPDATE bookings SET status='cancelled' WHERE id=?", (booking_id,))
+            db.execute("""UPDATE payments SET status=CASE WHEN status='paid' THEN 'refunded'
+                          ELSE 'failed' END WHERE booking_id=?""", (booking_id,))
             log_action("booking_cancel", b["booking_code"])
             db.commit()
             flash(f"Booking {b['booking_code']} dibatalkan.", "success")
@@ -589,6 +619,20 @@ def booking_action(booking_id, action):
         if b["status"] != "pending":
             flash("Booking ini sudah tidak menunggu konfirmasi.", "error")
         else:
+            payment = db.execute(
+                "SELECT id, method, status FROM payments WHERE booking_id=? ORDER BY id DESC LIMIT 1",
+                (booking_id,)).fetchone()
+            if not payment:
+                flash("Pembayaran booking tidak ditemukan.", "error")
+                return redirect(url_for("booking"))
+            if payment["status"] == "pending" and payment["method"] == "qris":
+                flash("Booking QRIS belum dibayar oleh member.", "error")
+                return redirect(url_for("booking"))
+            if payment["status"] != "paid":
+                db.execute("""UPDATE payments SET status='paid', paid_at=?, recorded_by=?, provider_reference=?
+                              WHERE id=?""",
+                           (fmt(now()), g.user["id"], "CASH-" + secrets.token_hex(4).upper(),
+                            payment["id"]))
             db.execute("UPDATE bookings SET status='confirmed' WHERE id=?", (booking_id,))
             log_action("booking_confirm", b["booking_code"])
             db.commit()
@@ -901,16 +945,22 @@ def transaksi():
 @roles_required("member", *STAFF_ROLES)
 def pay(payment_id):
     db = get_db()
-    p = db.execute("""SELECT p.*, o.customer_id AS order_customer FROM payments p
-                      LEFT JOIN orders o ON o.id = p.order_id WHERE p.id=?""", (payment_id,)).fetchone()
+    p = db.execute("""SELECT p.*, o.customer_id AS order_customer,
+                             b.customer_id AS booking_customer
+                      FROM payments p
+                      LEFT JOIN orders o ON o.id = p.order_id
+                      LEFT JOIN bookings b ON b.id = p.booking_id
+                      WHERE p.id=?""", (payment_id,)).fetchone()
     if not p:
         abort(404)
     is_staff = g.user["role"] in STAFF_ROLES
-    # member hanya boleh membayar pesanannya sendiri lewat QRIS (simulasi); tunai harus dikonfirmasi kasir
-    is_cashier = g.user["role"] == "staff"
+    is_cashier = g.user["role"] in STAFF_ROLES
     if (p["status"] != "pending"
-            or (is_cashier and not p["order_id"])
-            or (not is_staff and not (p["order_customer"] == g.user["id"] and p["method"] == "qris"))):
+            or (is_cashier and not p["order_id"] and not p["booking_id"])
+            or (not is_staff and not (
+                (p["order_customer"] == g.user["id"] and p["method"] == "qris")
+                or (p["booking_customer"] == g.user["id"] and p["method"] == "qris")
+            ))):
         flash("Pembayaran ini tidak bisa diproses.", "error")
         return redirect(url_for("transaksi"))
     ts = fmt(now())
@@ -919,6 +969,8 @@ def pay(payment_id):
                (ts, g.user["id"] if is_staff else None, ref, payment_id))
     if p["order_id"]:
         db.execute("UPDATE orders SET status='queued' WHERE id=? AND status='awaiting_payment'", (p["order_id"],))
+    if p["booking_id"]:
+        db.execute("UPDATE bookings SET status='confirmed' WHERE id=? AND status='pending'", (p["booking_id"],))
     log_action("payment_paid", p["payment_code"])
     db.commit()
     flash(f"Pembayaran {p['payment_code']} ({helpers.rupiah(p['amount'])}) berhasil.", "success")

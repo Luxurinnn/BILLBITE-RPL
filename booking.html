@@ -52,12 +52,16 @@
         <div><small>Waktu</small><strong id="sumTime">–</strong></div>
         <div><small>Estimasi biaya</small><strong id="sumCost">–</strong></div>
       </div>
+      <div class="radio-cards">
+        <label><input type="radio" name="method" value="cash"><span>{{ icon('cash', 20) }} Tunai</span></label>
+        <label><input type="radio" name="method" value="qris" checked><span>{{ icon('qr', 20) }} QRIS</span></label>
+      </div>
       <p class="form-warning" id="bkWarning" hidden></p>
 
       <button class="btn primary block" type="submit" id="bkSubmit">{{ icon('calendar', 16) }} {{ 'Ajukan Booking' if user.role == 'member' else 'Buat & Konfirmasi' }}</button>
       <p class="muted small center">
-        {% if user.role == 'member' %}Booking akan menunggu konfirmasi kasir (maks. {{ hold_minutes }} menit). Biaya dibayar saat selesai bermain.
-        {% else %}Booking yang dibuat kasir langsung terkonfirmasi.{% endif %}</p>
+        {% if user.role == 'member' %}Pembayaran harus lunas sebelum booking dikonfirmasi dan meja dapat dimulai.
+        {% else %}Pembayaran dicatat saat booking dibuat dan booking langsung terkonfirmasi.{% endif %}</p>
     </form>
   </section>
 
@@ -74,16 +78,24 @@
         <div class="booking-title"><strong>Meja {{ b.table_number }}</strong> {{ badge('booking', b.status) }}</div>
         <p class="muted small">{{ b.start_at|jam }} – {{ b.end_at|jam }} · {{ b.booking_code }}{% if user.role != 'member' %} · {{ b.customer }}{% endif %}</p>
         {% if b.status == 'pending' %}<p class="small warn-text">Menunggu konfirmasi kasir</p>{% endif %}
+        {% if b.payment_status == 'pending' %}<p class="small warn-text">Belum dibayar · {{ METHOD_LABEL[b.payment_method] }} · {{ b.payment_amount|rupiah }}</p>{% endif %}
       </div>
       <div class="card-actions">
         {% if user.role in ('staff', 'owner') %}
           {% if b.status == 'pending' %}
           <form method="POST" action="{{ url_for('booking_action', booking_id=b.id, action='konfirmasi') }}">{{ csrf() }}
-            <button class="btn primary sm" type="submit">{{ icon('check', 14) }} Konfirmasi</button></form>
+            <button class="btn primary sm" type="submit">{{ icon('check', 14) }} {{ 'Terima Bayar & Konfirmasi' if b.payment_method == 'cash' else 'Konfirmasi' }}</button></form>
           {% endif %}
           {% if b.status == 'confirmed' and b.start_at[:10] == today and b.id not in active_sessions and b.table_id not in busy_tables %}
           <form method="POST" action="{{ url_for('booking_action', booking_id=b.id, action='mulai') }}">{{ csrf() }}
             <button class="btn primary sm" type="submit">{{ icon('play', 14) }} Mulai Sesi</button></form>
+          {% endif %}
+        {% endif %}
+        {% if b.status == 'pending' and b.payment_status == 'pending' and user.role == 'member' %}
+          {% if b.payment_method == 'qris' %}
+          <button class="btn primary sm" type="button" data-open-dialog="qris-booking-{{ b.id }}">{{ icon('qr', 14) }} Bayar QRIS</button>
+          {% else %}
+          <span class="badge warn">Bayar tunai di kasir</span>
           {% endif %}
         {% endif %}
         {% if b.status in ('pending', 'confirmed') and b.id not in active_sessions %}
@@ -92,6 +104,21 @@
         {% elif b.id in active_sessions %}<span class="badge live">Sedang bermain</span>{% endif %}
       </div>
     </article>
+    {% if b.status == 'pending' and b.payment_status == 'pending' and b.payment_method == 'qris' and user.role == 'member' %}
+    <dialog id="qris-booking-{{ b.id }}" class="dialog">
+      <form method="POST" action="{{ url_for('pay', payment_id=b.payment_id) }}">
+        {{ csrf() }}
+        <h3>Bayar booking dengan QRIS</h3>
+        <div class="qr-box"><img src="{{ url_for('static', filename='img/qris.jpg') }}" alt="Kode QRIS untuk booking Meja {{ b.table_number }}"></div>
+        <p class="center"><strong class="accent big">{{ b.payment_amount|rupiah }}</strong></p>
+        <p class="muted small center">Pindai QRIS, lalu tekan tombol setelah pembayaran selesai.</p>
+        <div class="dialog-actions">
+          <button class="btn ghost" type="button" data-close-dialog>Tutup</button>
+          <button class="btn primary" type="submit">{{ icon('check', 16) }} Saya Sudah Bayar</button>
+        </div>
+      </form>
+    </dialog>
+    {% endif %}
     {% else %}
     {{ empty('Belum ada booking', 'Buat booking pertama Anda lewat formulir di samping.', 'calendar') }}
     {% endfor %}
