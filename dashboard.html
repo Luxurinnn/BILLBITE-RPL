@@ -72,7 +72,7 @@
       {% for s in revenue_series %}
       <div class="bar-col" title="{{ s.date|tgl }}: {{ s.total|rupiah }}">
         <span class="bar-val">{{ (s.total / 1000)|round|int }}k</span>
-        <div class="bar" style="height: {{ s.pct }}%"></div>
+        <div class="bar" data-pct="{{ s.pct|default(0)|int }}"></div>
         <small>{{ s.date[8:] }}/{{ s.date[5:7] }}</small>
       </div>
       {% endfor %}
@@ -112,3 +112,4 @@
   {% endif %}
 </div>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/billiard-break.js') }}"></script>{% endblock %}

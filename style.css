@@ -180,8 +180,8 @@ input[type=checkbox], input[type=radio] { width: auto; accent-color: var(--accen
 .bill { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px; border-radius: 14px; background: var(--surface-2); margin-bottom: 10px; }
 .bill small { display: block; color: var(--muted); font-size: .75rem; } .bill strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .bill-total { grid-column: 1 / -1; padding-top: 12px; border-top: 1px dashed var(--line); } .bill-total strong { font-size: 1.7rem; color: var(--accent); }
-.qr-box { position: relative; width: 190px; height: 190px; margin: 0 auto 14px; border-radius: 16px; background: #fff; display: grid; place-items: center; color: #0a0f0d; }
-.qr-box b { display: grid; } .qr-box span { display: none; }
+.qr-box { position: relative; width: 220px; max-width: 100%; height: 220px; margin: 0 auto 14px; border-radius: 16px; background: #fff; display: grid; place-items: center; overflow: hidden; }
+.qr-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
 
 /* ---------- Auth ---------- */
 .auth { display: grid; grid-template-columns: 1.1fr .9fr; min-height: 100vh; }
@@ -208,6 +208,7 @@ input[type=checkbox], input[type=radio] { width: auto; accent-color: var(--accen
 
 /* ---------- Dashboard ---------- */
 .banner { position: relative; border-radius: 22px; overflow: hidden; background-size: cover; background-position: center; border: 1px solid var(--line); }
+.banner-break-canvas { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
 .banner::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, rgba(5,12,9,.9) 20%, rgba(5,12,9,.35)); }
 .banner-inner { position: relative; padding: 36px; display: grid; gap: 10px; max-width: 640px; }
 .banner h2 { font-size: 2rem; font-weight: 800; } .banner p { color: #cfdcd5; } .banner .row { margin-top: 10px; }

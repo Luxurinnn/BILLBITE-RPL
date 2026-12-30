@@ -1,9 +1,9 @@
 {% extends "auth_base.html" %}
 {% block title %}Login{% endblock %}
 {% block auth_card %}
-<h1>Selamat datang</h1>
-<p class="muted">Masuk untuk melanjutkan ke FJ Billiard.</p>
-<form method="POST" action="{{ url_for('login') }}" class="stack">
+<h1 class="accent">Welcome Back!</h1>
+<p class="muted"></p>
+<form method="POST" action="{{ url_for('login') }}" class="stack" id="loginForm">
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
   <label class="field"><span>Email</span>
     <input type="email" name="email" id="email" placeholder="nama@email.com" autocomplete="username" required autofocus></label>
@@ -25,4 +25,9 @@
   </div>
 </div>
 {% endif %}
+<script>
+  document.getElementById('loginForm').addEventListener('submit', () => {
+    sessionStorage.setItem('fj-billiard-break', '1');
+  });
+</script>
 {% endblock %}
